@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Polyart — кольца</title>
+<style>
+  body { margin:0; background:#14161f; color:#e8e8f0; font-family:system-ui,sans-serif;
+         display:flex; flex-direction:column; align-items:center; min-height:100vh; }
+  h1 { font-weight:600; letter-spacing:3px; margin:18px 0 4px; text-transform:uppercase; font-size:20px; }
+  .row { display:flex; gap:28px; align-items:center; }
+  .panel { text-align:center; }
+  .panel .label { font-size:12px; opacity:.6; text-transform:uppercase; letter-spacing:1px; margin-bottom:6px; }
+  canvas { border-radius:12px; background:#0d0f16; box-shadow:0 8px 30px rgba(0,0,0,.5); }
+  .hud { display:flex; gap:20px; margin:10px 0 4px; font-size:14px; opacity:.85; }
+  button { background:#2a2f42; color:#e8e8f0; border:1px solid #3a4058; border-radius:8px;
+           padding:8px 18px; font-size:14px; cursor:pointer; }
+  button:hover { background:#363d55; }
+  #win { color:#6fe38a; font-weight:600; display:none; }
+</style>
+</head>
+<body>
+  <h1>Polyart</h1>
+  <div class="row">
+    <div class="panel">
+      <div class="label">Цель</div>
+      <canvas id="target" width="220" height="220"></canvas>
+    </div>
+    <div class="panel">
+      <div class="label">Поле — вращай кольца кликом</div>
+      <canvas id="board" width="440" height="440"></canvas>
+    </div>
+  </div>
+  <div class="hud">
+    <span>Ходы: <b id="moves">0</b></span>
+    <span id="win">Победа!</span>
+  </div>
+  <button id="new">Новая игра</button>
+
+<script>
+const R = 3;                       // число колец (0..3)
+const PALETTE = ['#e4572e','#2e6fe4','#e4c52e','#39b54a','#9b39b5','#12b5a8'];
+const DIRS = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
+
+let board, target, moves;
+
+function ringCells(k){
+  const cells = [];
+  for (let d = 0; d < 6; d++)
+    for (let j = 0; j < k; j++)
+      cells.push([DIRS[d][0]*k + DIRS[(d+2)%6][0]*j,
+                  DIRS[d][1]*k + DIRS[(d+2)%6][1]*j]);
+  return cells;
+}
+const RINGS = [];                 // RINGS[k] = клетки кольца k
+for (let k = 0; k <= R; k++) RINGS.push(k ? ringCells(k) : [[0,0]]);
+
+function cellColor(cells, key){
+  const m = new Map(cells.map(c => [c[0]+','+c[1], PALETTE[Math.floor(Math.random()*PALETTE.length)]]));
+  return m;
+}
+
+function newGame(){
+  const colors = new Map();
+  RINGS.forEach(ring => ring.forEach(c => colors.set(c[0]+','+c[1], PALETTE[Math.floor(Math.random()*PALETTE.length)])));
+  target = new Map(colors);
+  for (let k = 1; k <= R; k++){
+    const n = RINGS[k].length;
+    const r = Math.floor(Math.random()*n);
+    if (r) RINGS[k].forEach((c,i) => {
+      const prev = RINGS[k][(i-r+n)%n];
+      colors.set(c[0]+','+c[1], target.get(prev[0]+','+prev[1]));
+    });
+  }
+  board = colors;
+  moves = 0;
+  document.getElementById('moves').textContent = '0';
+  document.getElementById('win').style.display = 'none';
+  drawAll();
+}
+
+function rotate(k){
+  const n = RINGS[k].length;
+  if (n === 1) return;
+  const newC = RINGS[k].map(c => board.get(c[0]+','+c[1]));
+  RINGS[k].forEach((c,i) => board.set(c[0]+','+c[1], newC[(i+1)%n]));
+  moves++;
+  document.getElementById('moves').textContent = moves;
+  if (won()){ document.getElementById('win').style.display = 'inline'; }
+  drawBoard();
+}
+
+function won(){
+  for (const [key, v] of target) if (board.get(key) !== v) return false;
+  return true;
+}
+
+// геометрия пойнтоверх шестиугольника
+function hexPt(cx, cy, size, q, r){
+  const x = size*Math.sqrt(3)*(q + r/2);
+  const y = size*1.5*r;
+  return [cx+x, cy+y];
+}
+function drawHex(ctx, cx, cy, size, q, r, color){
+  const [px, py] = hexPt(cx, cy, size, q, r);
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++){
+    const a = Math.PI/6 + i*Math.PI/3;
+    const x = px + size*Math.cos(a), y = py + size*Math.sin(a);
+    i ? ctx.lineTo(x,y) : ctx.moveTo(x,y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.strokeStyle = '#0d0f16';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+}
+function draw(canvas, map, showTarget){
+  const ctx = canvas.getContext('2d');
+  const size = canvas.width === 440 ? 60 : 30;
+  const cx = canvas.width/2, cy = canvas.height/2;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  for (const [key, v] of map){
+    const [q, r] = key.split(',').map(Number);
+    drawHex(ctx, cx, cy, size, q, r, v);
+  }
+}
+function drawBoard(){ draw(document.getElementById('board'), board); }
+function drawTarget(){ draw(document.getElementById('target'), target, true); }
+function drawAll(){ drawBoard(); drawTarget(); }
+
+const boardEl = document.getElementById('board');
+boardEl.addEventListener('click', e => {
+  const rect = boardEl.getBoundingClientRect();
+  const cx = 220, cy = 220;
+  const size = 60;
+  let best = -1, bd = Infinity;
+  for (let k = 0; k <= R; k++)
+    for (const [q,r] of RINGS[k]){
+      const [x,y] = hexPt(cx, cy, size, q, r);
+      const d = (e.clientX-rect.left-x)**2 + (e.clientY-rect.top-y)**2;
+      if (d < bd){ bd = d; best = k; }
+    }
+  if (best > 0) rotate(best);
+});
+document.getElementById('new').addEventListener('click', newGame);
+
+newGame();
+</script>
+</body>
+</html>
